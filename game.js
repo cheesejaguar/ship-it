@@ -656,12 +656,50 @@ function saveGame() {
     }
 }
 
+function readSavedState(saved) {
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+    const state = { ...DEFAULT_STATE, domains: {} };
+    for (const key of Object.keys(DEFAULT_STATE)) {
+        if (typeof DEFAULT_STATE[key] === 'number' && Number.isFinite(parsed[key]) && parsed[key] >= 0) {
+            state[key] = parsed[key];
+        }
+    }
+
+    for (const domain of DOMAINS) {
+        const savedDomain = parsed.domains?.[domain.id];
+        const previous = savedDomain && typeof savedDomain === 'object' && !Array.isArray(savedDomain)
+            ? savedDomain
+            : null;
+        if (!previous && domain.id !== 'manual') continue;
+        const counts = Array.isArray(previous?.units) ? previous.units : [];
+        state.domains[domain.id] = {
+            unlocked: domain.id === 'manual' || previous?.unlocked === true,
+            units: domain.units.map((_, i) =>
+                Number.isSafeInteger(counts[i]) && counts[i] >= 0 ? counts[i] : 0
+            )
+        };
+    }
+
+    const allowedUpgrades = new Set(GLOBAL_UPGRADES.map(upgrade => upgrade.id));
+    state.upgrades = Array.isArray(parsed.upgrades)
+        ? [...new Set(parsed.upgrades.filter(id => allowedUpgrades.has(id)))]
+        : [];
+    state.expandedDomains = Array.isArray(parsed.expandedDomains)
+        ? DOMAINS.filter(domain => parsed.expandedDomains.includes(domain.id)).map(domain => domain.id)
+        : [...DEFAULT_STATE.expandedDomains];
+
+    return state;
+}
+
 function loadGame() {
     try {
         const saved = localStorage.getItem('shipItSave');
         if (saved) {
-            const parsed = JSON.parse(saved);
-            gameState = { ...JSON.parse(JSON.stringify(DEFAULT_STATE)), ...parsed };
+            const state = readSavedState(saved);
+            if (!state) return false;
+            gameState = state;
 
             // Calculate offline progress
             const offlineMs = Date.now() - gameState.lastTickTime;
